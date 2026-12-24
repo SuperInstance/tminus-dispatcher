@@ -13,13 +13,15 @@ const { TminusDispatcher } = require('./dispatcher');
 const { REST_PATHS, AGENT_STATES, CUE_STATES } = require('./constants');
 
 const PORT = parseInt(process.env.TMINUS_PORT || '8765', 10);
-const HOST = process.env.TMINUS_HOST || '0.0.0.0';
+// This machine only, unless TMINUS_HOST says otherwise (0.0.0.0 for every interface).
+const HOST = process.env.TMINUS_HOST || '127.0.0.1';
+const { version } = require('../package.json');
 
 // ── Create the dispatcher ──────────────────────────────────────────────
 const dispatcher = new TminusDispatcher();
 
 // ── Create HTTP server (serves REST + WS upgrade) ──────────────────────
-const server = http.createServer((req, res) => {
+const onRequest = (req, res) => {
   // CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -31,8 +33,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  const path = url.pathname;
+  let path;
+  try {
+    path = new URL(req.url, `http://${req.headers.host}`).pathname;
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'BAD_REQUEST', message: 'Could not parse request' }));
+    return;
+  }
 
   try {
     handleRestRequest(req, res, path);
@@ -40,7 +48,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Internal server error', message: err.message }));
   }
-});
+};
+const server = http.createServer(onRequest);
 
 // ── REST request handler ───────────────────────────────────────────────
 function handleRestRequest(req, res, path) {
@@ -90,7 +99,7 @@ function handleRestRequest(req, res, path) {
       if (sock) sock.close();
       registry.disconnect(agent.conn_id);
     }
-    groupMgr.removeAgentFromAll(agentId);
+    dispatcher.leaveAllGroups(agentId);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, agent_id: agentId }));
     return;
@@ -146,10 +155,24 @@ wss.on('connection', (ws, req) => {
   dispatcher.onConnection(ws, connId);
 });
 
+// `localhost` can mean ::1 first (Node 18 tries only that), so by default
+// answer there as well as on 127.0.0.1.
+const server6 = process.env.TMINUS_HOST ? null : http.createServer(onRequest);
+server6?.on('upgrade', (req, socket, head) => {
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+server6?.on('error', (err) => {
+  // A machine without IPv6 has nothing to answer on.
+  if (!['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(err.code)) {
+    console.warn(`Not listening on ::1: ${err.message}`);
+  }
+});
+
 // ── Start ──────────────────────────────────────────────────────────────
 server.listen(PORT, HOST, () => {
+  server6?.listen(PORT, '::1');
   console.log(`╔══════════════════════════════════════════════════╗`);
-  console.log(`║     T-Minus Cue Dispatcher — v1.0.0              ║`);
+  console.log(`║     T-Minus Cue Dispatcher — v${version}              ║`);
   console.log(`║     ${new Date().toISOString()}                   ║`);
   console.log(`╠══════════════════════════════════════════════════╣`);
   console.log(`║  WS/REST : ws://${HOST}:${PORT}              ║`);
@@ -164,6 +187,7 @@ server.listen(PORT, HOST, () => {
 process.on('SIGINT', () => {
   console.log('\n⏹  Shutting down...');
   dispatcher.stop();
+  server6?.close();
   wss.close(() => {
     server.close(() => {
       console.log('⏹  Dispatcher stopped.');
@@ -174,6 +198,7 @@ process.on('SIGINT', () => {
 
 process.on('SIGTERM', () => {
   dispatcher.stop();
+  server6?.close();
   wss.close(() => {
     server.close(() => process.exit(0));
   });

@@ -1,11 +1,14 @@
 {
   "name": "@superinstance/tminus-dispatcher",
-  "version": "1.0.1",
-  "description": "T-Minus Cue Dispatcher \u2014 the temporal heartbeat of the Symphony of Shells cognitive orchestration platform",
+  "version": "1.1.0",
+  "description": "T-Minus Cue Dispatcher — the temporal heartbeat of the Symphony of Shells cognitive orchestration platform",
   "main": "src/index.js",
+  "bin": {
+    "tminus-dispatcher": "src/index.js"
+  },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node tests/simulate.js",
+    "test": "node --test tests/dispatcher.test.js",
     "simulate": "node tests/simulate.js"
   },
   "dependencies": {

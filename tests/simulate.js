@@ -266,7 +266,9 @@ async function main() {
 
   // Wait for countdown to complete (3 beats * 500ms = 1.5s)
   console.log('  ⏳ Waiting for countdown (3 beats)...');
-  await wait(1700);
+  // PRIMED goes out on the first beat tick at or after the due time, so it can
+  // be up to one beat late: wait for it rather than for a fixed time.
+  await architect.waitForPrimed(3000);
   test('Architect received PRIMED', architect.primedLog.length > 0);
   test('Architect state = primed', architect.state === 'primed');
 
