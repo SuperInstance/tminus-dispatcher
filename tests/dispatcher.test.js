@@ -162,6 +162,19 @@ test('listens on this machine unless TMINUS_HOST says otherwise', async (t) => {
   assert.match(open.banner(), /ws:\/\/0\.0\.0\.0:/);
 });
 
+test('by default, answers on every loopback address localhost can mean', async (t) => {
+  const { port } = await startServer(t);
+  const loopbacks = Object.values(os.networkInterfaces()).flat()
+    .filter((i) => i.address === '127.0.0.1' || i.address === '::1');
+  await settle();
+  for (const { address } of loopbacks) {
+    const host = address.includes(':') ? `[${address}]` : address;
+    const ws = new WebSocket(`ws://${host}:${port}`);
+    t.after(() => ws.terminate());
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  }
+});
+
 test('the simulation passes', async (t) => {
   const { port } = await startServer(t);
   const sim = spawn(process.execPath, ['tests/simulate.js'], {

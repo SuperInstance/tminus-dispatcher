@@ -21,7 +21,7 @@ const { version } = require('../package.json');
 const dispatcher = new TminusDispatcher();
 
 // ── Create HTTP server (serves REST + WS upgrade) ──────────────────────
-const server = http.createServer((req, res) => {
+const onRequest = (req, res) => {
   // CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -48,7 +48,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Internal server error', message: err.message }));
   }
-});
+};
+const server = http.createServer(onRequest);
 
 // ── REST request handler ───────────────────────────────────────────────
 function handleRestRequest(req, res, path) {
@@ -154,8 +155,22 @@ wss.on('connection', (ws, req) => {
   dispatcher.onConnection(ws, connId);
 });
 
+// `localhost` can mean ::1 first (Node 18 tries only that), so by default
+// answer there as well as on 127.0.0.1.
+const server6 = process.env.TMINUS_HOST ? null : http.createServer(onRequest);
+server6?.on('upgrade', (req, socket, head) => {
+  wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+});
+server6?.on('error', (err) => {
+  // A machine without IPv6 has nothing to answer on.
+  if (!['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(err.code)) {
+    console.warn(`Not listening on ::1: ${err.message}`);
+  }
+});
+
 // ── Start ──────────────────────────────────────────────────────────────
 server.listen(PORT, HOST, () => {
+  server6?.listen(PORT, '::1');
   console.log(`╔══════════════════════════════════════════════════╗`);
   console.log(`║     T-Minus Cue Dispatcher — v${version}              ║`);
   console.log(`║     ${new Date().toISOString()}                   ║`);
@@ -172,6 +187,7 @@ server.listen(PORT, HOST, () => {
 process.on('SIGINT', () => {
   console.log('\n⏹  Shutting down...');
   dispatcher.stop();
+  server6?.close();
   wss.close(() => {
     server.close(() => {
       console.log('⏹  Dispatcher stopped.');
@@ -182,6 +198,7 @@ process.on('SIGINT', () => {
 
 process.on('SIGTERM', () => {
   dispatcher.stop();
+  server6?.close();
   wss.close(() => {
     server.close(() => process.exit(0));
   });

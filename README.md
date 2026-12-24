@@ -121,7 +121,7 @@ A cue in a phase group opens an alignment point (`P_001`, `P_002`, ...) if none 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TMINUS_PORT` | `8765` | Server port |
-| `TMINUS_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` accepts connections from other machines. The Docker image sets it to `0.0.0.0`, so publish the port only where you want it reached (`-p 127.0.0.1:8765:8765` for this machine). |
+| `TMINUS_HOST` | `127.0.0.1` (and `::1`, so `localhost` works) | Bind address. `0.0.0.0` accepts connections from other machines. The Docker image sets it to `0.0.0.0`, so publish the port only where you want it reached (`-p 127.0.0.1:8765:8765` for this machine). |
 
 ## Pre-Cueing Pattern
 
