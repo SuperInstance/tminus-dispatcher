@@ -39,7 +39,7 @@ node tests/simulate.js
 
 The simulation expects a freshly started dispatcher: one of its checks counts the agents, so a second run against the same process reports a failure.
 
-The npm package `@superinstance/tminus-dispatcher` (1.0.2) is older than this page: it installs no command and does not send `PHASE_ADVANCE`, and its default listening address differs (set `TMINUS_HOST=127.0.0.1` to keep it on this machine). From this source, `npm install -g .` gives you a `tminus-dispatcher` command.
+This page describes 1.1.0. Version 1.0.2 on npm is older: it installs no command and does not send `PHASE_ADVANCE`, and its default listening address differs (set `TMINUS_HOST=127.0.0.1` to keep it on this machine). From this source, `npm install -g .` gives you a `tminus-dispatcher` command.
 
 ## Architecture
 

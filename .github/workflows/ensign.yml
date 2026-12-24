@@ -22,7 +22,11 @@ on:
 
 jobs:
   ensign:
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.comment.body, '/ensign') }}
+    # The ensign answers the crew: people with a role in this repository.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.event.comment.body, '/ensign') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     runs-on: ubuntu-latest
     permissions:
       contents: read
