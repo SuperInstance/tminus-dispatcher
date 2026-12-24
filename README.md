@@ -41,6 +41,8 @@ The simulation expects a freshly started dispatcher: one of its checks counts th
 
 This page describes 1.1.0. Version 1.0.2 on npm is older: it installs no command and does not send `PHASE_ADVANCE`, and its default listening address differs (set `TMINUS_HOST=127.0.0.1` to keep it on this machine). From this source, `npm install -g .` gives you a `tminus-dispatcher` command.
 
+In a program of your own, `const { TminusDispatcher } = require('@superinstance/tminus-dispatcher')` gives you the dispatcher without a server around it. In 1.0.2, requiring the package started the server and gave you nothing.
+
 ## Architecture
 
 ```
