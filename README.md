@@ -7,6 +7,10 @@
 
 A lightweight HTTP/WebSocket timing service for distributed cognitive agent orchestration. Instead of "do A then B then C", agents receive **t-minus cues** at temporal offsets so they can prepare context, resonate in parallel, and fire at the right moment.
 
+**What runs:** the dispatcher in `src/` (registration, phase groups, t-minus cues, phase advance, REST status) and the simulation in `tests/`. State lives in memory and is gone on restart.
+**What is a sketch:** `timbre`, `frequency`, `latency_ms` and `context_depth` are stored with each agent, but the scheduler does not use them yet.
+**What is an essay:** [AGENT.md](./AGENT.md) and the ensign's journal in `memory/`.
+
 ## How It Works
 
 ```
@@ -14,23 +18,28 @@ t-minus(shell_id, n_beats, phase_group)
 ```
 
 - **Positive n**: Countdown cue — agent acts `n` beats from now
-- **Zero n**: Immediate cue — agent acts NOW (skips countdown)
+- **Zero n**: Immediate cue — agent acts NOW (skips countdown: it gets `PRIMED` and no `CUED`)
 - **Negative n**: Pre-cue — agent is told it started `n` beats ago (instant PRIMED)
 
-1 **cognitive beat** = 500ms by default (configurable).
+1 **cognitive beat** = 500ms (`TICK_MS` in `src/constants.js`). The clock ticks once a beat, so a countdown cue is delivered on the first tick at or after its time, up to one beat late.
 
 ## Quick Start
 
 ```bash
-# Install
-cd tminus-dispatcher && npm install
+git clone https://github.com/SuperInstance/tminus-dispatcher
+cd tminus-dispatcher
+npm install
 
-# Start the dispatcher
+# Start the dispatcher (listens on this machine unless told otherwise)
 npm start
 
-# In another terminal, run the simulation
+# In another terminal, in the same folder, run the simulation
 node tests/simulate.js
 ```
+
+The simulation expects a freshly started dispatcher: one of its checks counts the agents, so a second run against the same process reports a failure.
+
+The npm package `@superinstance/tminus-dispatcher` (1.0.2) is older than this page: it installs no command and does not send `PHASE_ADVANCE`, and its default listening address differs (set `TMINUS_HOST=127.0.0.1` to keep it on this machine). From this source, `npm install -g .` gives you a `tminus-dispatcher` command.
 
 ## Architecture
 
@@ -90,6 +99,12 @@ Messages are JSON with this envelope:
 | `ERROR` | `{code, message}` |
 | `PONG` | `{}` |
 
+`REGISTERED` is also the reply to `SUBSCRIBE`, `UNSUBSCRIBE` and `CUE`; the reply to `CUE` carries `{cue_id, target_id, offset_beats, phase_group, pre_cued, delay_ms}`. A reply's `seq` is the request's `seq` plus one. Messages the server sends unprompted have `seq` 1. An agent that sends no `PING` for 30 seconds is marked offline at the next sweep (every 15 seconds).
+
+### Phase advance
+
+A cue in a phase group opens an alignment point (`P_001`, `P_002`, ...) if none is open. When every agent that was in the group at that moment has sent a `REPORT` for it, or has left the group, all members get `PHASE_ADVANCE`, and the next cue opens the next point.
+
 ### REST (http://host:8765)
 
 | Method | Path | Description |
@@ -106,7 +121,7 @@ Messages are JSON with this envelope:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TMINUS_PORT` | `8765` | Server port |
-| `TMINUS_HOST` | `0.0.0.0` | Bind address |
+| `TMINUS_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` accepts connections from other machines. The Docker image sets it to `0.0.0.0`, so publish the port only where you want it reached (`-p 127.0.0.1:8765:8765` for this machine). |
 
 ## Pre-Cueing Pattern
 
@@ -124,14 +139,14 @@ This is how the Chronicle pattern works: chroniclers begin narrating before the 
 ## Development
 
 ```bash
-# Run in background
-TMINUS_PORT=8765 npm start &
-
-# Run tests
-node tests/simulate.js
+# Run tests (each one starts its own dispatcher on a free port)
+npm test
 
 # Custom port
 TMINUS_PORT=9999 npm start
+
+# Simulate against it
+TMINUS_URL=ws://localhost:9999 node tests/simulate.js
 ```
 
 ---
