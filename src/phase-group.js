@@ -63,6 +63,8 @@ class PhaseGroupManager {
       cues_issued: 0,
       cues_completed: 0,
       agent_count: group.agents.length,
+      members: [...group.agents],
+      reported: [],
       state: 'awaiting_completion',
     };
     group.alignment_points.push(point);
@@ -72,29 +74,48 @@ class PhaseGroupManager {
   }
 
   /**
-   * Record that a cue was issued for an alignment point.
+   * Record that a cue was issued. Opens an alignment point if the group has
+   * members and none is open.
    */
   recordCueIssued(groupName) {
     const group = this.ensureGroup(groupName);
-    const point = group.last_alignment;
-    if (point) point.cues_issued++;
+    let point = group.last_alignment;
+    if (!point || point.state !== 'awaiting_completion') {
+      if (group.agents.length === 0) return null;
+      point = this.openAlignmentPoint(groupName);
+    }
+    point.cues_issued++;
     return point;
   }
 
   /**
-   * Record that a cue was completed for an alignment point.
-   * Returns the alignment point if all agents in group have completed.
+   * Record that an agent reported.
+   * Returns the alignment point if that completes it, otherwise null.
    */
-  recordCueCompleted(groupName) {
-    const group = this.ensureGroup(groupName);
-    const point = group.last_alignment;
-    if (!point) return null;
-    point.cues_completed++;
-    if (point.cues_completed >= point.agent_count && point.agent_count > 0) {
-      group.state = 'completed';
-      return point;
+  recordCueCompleted(groupName, agentId) {
+    const group = this._groups.get(groupName);
+    const point = group && group.last_alignment;
+    if (!point || point.state !== 'awaiting_completion') return null;
+    if (point.members.includes(agentId) && !point.reported.includes(agentId)) {
+      point.reported.push(agentId);
+      point.cues_completed = point.reported.length;
     }
-    return null;
+    return this.completeIfAligned(groupName);
+  }
+
+  /**
+   * Close the open alignment point once every agent that was in the group when
+   * it opened, and is still in it, has reported.
+   */
+  completeIfAligned(groupName) {
+    const group = this._groups.get(groupName);
+    const point = group && group.last_alignment;
+    if (!point || point.state !== 'awaiting_completion') return null;
+    const waiting = point.members.filter(id => group.agents.includes(id));
+    if (waiting.length === 0 || !waiting.every(id => point.reported.includes(id))) return null;
+    point.state = 'completed';
+    group.state = 'completed';
+    return point;
   }
 
   /**

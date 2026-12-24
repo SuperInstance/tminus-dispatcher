@@ -13,7 +13,9 @@ const { TminusDispatcher } = require('./dispatcher');
 const { REST_PATHS, AGENT_STATES, CUE_STATES } = require('./constants');
 
 const PORT = parseInt(process.env.TMINUS_PORT || '8765', 10);
-const HOST = process.env.TMINUS_HOST || '0.0.0.0';
+// This machine only, unless TMINUS_HOST says otherwise (0.0.0.0 for every interface).
+const HOST = process.env.TMINUS_HOST || '127.0.0.1';
+const { version } = require('../package.json');
 
 // ── Create the dispatcher ──────────────────────────────────────────────
 const dispatcher = new TminusDispatcher();
@@ -31,8 +33,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  const path = url.pathname;
+  let path;
+  try {
+    path = new URL(req.url, `http://${req.headers.host}`).pathname;
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'BAD_REQUEST', message: 'Could not parse request' }));
+    return;
+  }
 
   try {
     handleRestRequest(req, res, path);
@@ -90,7 +98,7 @@ function handleRestRequest(req, res, path) {
       if (sock) sock.close();
       registry.disconnect(agent.conn_id);
     }
-    groupMgr.removeAgentFromAll(agentId);
+    dispatcher.leaveAllGroups(agentId);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, agent_id: agentId }));
     return;
@@ -149,7 +157,7 @@ wss.on('connection', (ws, req) => {
 // ── Start ──────────────────────────────────────────────────────────────
 server.listen(PORT, HOST, () => {
   console.log(`╔══════════════════════════════════════════════════╗`);
-  console.log(`║     T-Minus Cue Dispatcher — v1.0.0              ║`);
+  console.log(`║     T-Minus Cue Dispatcher — v${version}              ║`);
   console.log(`║     ${new Date().toISOString()}                   ║`);
   console.log(`╠══════════════════════════════════════════════════╣`);
   console.log(`║  WS/REST : ws://${HOST}:${PORT}              ║`);

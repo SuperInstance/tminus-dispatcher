@@ -30,7 +30,7 @@ function handleMessage(dispatcher, ws, connId, raw) {
 
   const { type, payload, seq } = msg;
   if (!type) {
-    sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'Missing message type');
+    sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'Missing message type', seq);
     return;
   }
 
@@ -40,12 +40,12 @@ function handleMessage(dispatcher, ws, connId, raw) {
   switch (type) {
     case MSG_TYPES.REGISTER: {
       if (agent) {
-        sendError(ws, ERROR_CODES.ALREADY_REGISTERED, 'Agent already registered');
+        sendError(ws, ERROR_CODES.ALREADY_REGISTERED, 'Agent already registered', seq);
         return;
       }
       const result = agents.register(ws, connId, payload || {});
       if (result.error) {
-        sendError(ws, result.error, result.message);
+        sendError(ws, result.error, result.message, seq);
         return;
       }
       ws.send(envelope(MSG_TYPES.REGISTERED, {
@@ -57,10 +57,10 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     case MSG_TYPES.SUBSCRIBE: {
-      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first'); return; }
+      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first', seq); return; }
       const groups = payload?.phase_groups;
       if (!Array.isArray(groups) || groups.length === 0) {
-        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_groups array required');
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_groups array required', seq);
         return;
       }
       for (const g of groups) {
@@ -80,15 +80,19 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     case MSG_TYPES.CUE: {
-      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first'); return; }
+      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first', seq); return; }
       const { target_id, offset_beats, phase_group, payload: cuePayload } = payload || {};
       if (!target_id || offset_beats === undefined || !phase_group) {
-        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'target_id, offset_beats, phase_group required');
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'target_id, offset_beats, phase_group required', seq);
+        return;
+      }
+      if (offset_beats === null || offset_beats === '' || !Number.isFinite(Number(offset_beats))) {
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'offset_beats must be a number', seq);
         return;
       }
       const target = agents.getById(target_id);
       if (!target) {
-        sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, `Target ${target_id} not found`);
+        sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, `Target ${target_id} not found`, seq);
         return;
       }
 
@@ -112,10 +116,10 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     case MSG_TYPES.FIRE: {
-      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first'); return; }
+      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first', seq); return; }
       if (agent.state !== AGENT_STATES.PRIMED) {
         sendError(ws, ERROR_CODES.INVALID_STATE,
-          `Cannot FIRE from state ${agent.state}, expected PRIMED`);
+          `Cannot FIRE from state ${agent.state}, expected PRIMED`, seq);
         return;
       }
       agents.setState(agent.id, AGENT_STATES.FIRING);
@@ -128,10 +132,10 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     case MSG_TYPES.REPORT: {
-      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first'); return; }
+      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first', seq); return; }
       const { result, duration_beats, phase_group: reportGroup } = payload || {};
       if (!reportGroup) {
-        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_group is required in REPORT');
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_group is required in REPORT', seq);
         return;
       }
 
@@ -149,20 +153,7 @@ function handleMessage(dispatcher, ws, connId, raw) {
       dispatcher.emit('agent_completed', { agentId: agent.id, group: reportGroup, result });
 
       // Check if alignment point can advance
-      const advanced = dispatcher.checkPhaseAdvance(reportGroup);
-      if (advanced) {
-        // Notify all agents in group about the phase advance
-        const groupAgents = agents.getByPhaseGroup(reportGroup);
-        for (const ga of groupAgents) {
-          const sock = agents.getSocket(ga.id);
-          if (sock && sock.readyState === 1) {
-            sock.send(envelope(MSG_TYPES.PHASE_ADVANCE, {
-              group: reportGroup,
-              point: advanced.id,
-            }));
-          }
-        }
-      }
+      dispatcher.checkPhaseAdvance(reportGroup, agent.id);
       break;
     }
 
@@ -173,15 +164,16 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     case MSG_TYPES.UNSUBSCRIBE: {
-      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first'); return; }
+      if (!agent) { sendError(ws, ERROR_CODES.AGENT_NOT_FOUND, 'Register first', seq); return; }
       const unsubGroups = payload?.phase_groups;
       if (!Array.isArray(unsubGroups)) {
-        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_groups array required');
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'phase_groups array required', seq);
         return;
       }
       for (const g of unsubGroups) {
         agents.removePhaseGroup(agent.id, g);
         dispatcher.getPhaseGroups().removeAgent(g, agent.id);
+        dispatcher.recheckPhaseAdvance(g);
       }
       if (agent.phase_groups.length === 0) {
         agents.setState(agent.id, AGENT_STATES.REGISTERED);
@@ -195,16 +187,16 @@ function handleMessage(dispatcher, ws, connId, raw) {
     }
 
     default:
-      sendError(ws, ERROR_CODES.INVALID_PAYLOAD, `Unknown message type: ${type}`);
+      sendError(ws, ERROR_CODES.INVALID_PAYLOAD, `Unknown message type: ${type}`, seq);
   }
 }
 
-function sendError(ws, code, message) {
+function sendError(ws, code, message, seq) {
   try {
-    ws.send(envelope(MSG_TYPES.ERROR, { code, message }));
+    ws.send(envelope(MSG_TYPES.ERROR, { code, message }, seq));
   } catch (e) {
     // Connection might be dead
   }
 }
 
-module.exports = { handleMessage, envelope };
+module.exports = { handleMessage, envelope, sendError };

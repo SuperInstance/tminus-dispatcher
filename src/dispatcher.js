@@ -1,5 +1,5 @@
 const { EventEmitter } = require('events');
-const { AGENT_STATES, CUE_STATES, MSG_TYPES, HEARTBEAT_TIMEOUT_MS } = require('./constants');
+const { AGENT_STATES, CUE_STATES, MSG_TYPES, ERROR_CODES, HEARTBEAT_TIMEOUT_MS } = require('./constants');
 const { AgentRegistry } = require('./agent-registry');
 const { CueScheduler } = require('./cue-scheduler');
 const { PhaseGroupManager } = require('./phase-group');
@@ -36,7 +36,7 @@ class TminusDispatcher extends EventEmitter {
     this._staleCheckInterval = setInterval(() => {
       const staleIds = this._registry.removeStaleAgents();
       for (const id of staleIds) {
-        this._groups.removeAgentFromAll(id);
+        this.leaveAllGroups(id);
         this.emit('agent_stale', id);
       }
     }, 15000);
@@ -67,14 +67,19 @@ class TminusDispatcher extends EventEmitter {
     ws._tminusConnId = connId;
 
     ws.on('message', (raw) => {
-      const { handleMessage } = require('./ws-handler');
-      handleMessage(this, ws, connId, raw.toString());
+      const { handleMessage, sendError } = require('./ws-handler');
+      try {
+        handleMessage(this, ws, connId, raw.toString());
+      } catch (err) {
+        console.error('[dispatcher] could not handle message:', err.message);
+        sendError(ws, ERROR_CODES.INVALID_PAYLOAD, 'Could not handle message');
+      }
     });
 
     ws.on('close', () => {
       const agentId = this._registry.disconnect(connId);
       if (agentId) {
-        this._groups.removeAgentFromAll(agentId);
+        this.leaveAllGroups(agentId);
         this.emit('agent_disconnected', agentId);
       }
     });
@@ -206,10 +211,37 @@ class TminusDispatcher extends EventEmitter {
   }
 
   /**
-   * Check if all agents in a phase group have completed → advance alignment point.
+   * Record an agent's report against its group, and send PHASE_ADVANCE if that
+   * was the last one the group was waiting for.
    */
-  checkPhaseAdvance(phaseGroup) {
-    return this._groups.recordCueCompleted(phaseGroup);
+  checkPhaseAdvance(phaseGroup, agentId) {
+    const point = this._groups.recordCueCompleted(phaseGroup, agentId);
+    if (point) this._announceAdvance(phaseGroup, point);
+    return point;
+  }
+
+  /** An agent left a group: the group may no longer be waiting for anyone. */
+  recheckPhaseAdvance(phaseGroup) {
+    const point = this._groups.completeIfAligned(phaseGroup);
+    if (point) this._announceAdvance(phaseGroup, point);
+    return point;
+  }
+
+  /** Take an agent out of every group it was in. */
+  leaveAllGroups(agentId) {
+    for (const group of this._groups.removeAgentFromAll(agentId)) {
+      this.recheckPhaseAdvance(group);
+    }
+  }
+
+  _announceAdvance(phaseGroup, point) {
+    for (const agent of this._registry.getByPhaseGroup(phaseGroup)) {
+      const sock = this._registry.getSocket(agent.id);
+      if (sock && sock.readyState === 1) {
+        sock.send(envelope(MSG_TYPES.PHASE_ADVANCE, { group: phaseGroup, point: point.id }));
+      }
+    }
+    this.emit('phase_advanced', { group: phaseGroup, point: point.id });
   }
 
   /** Getters for internal modules (used by WS handler) */
