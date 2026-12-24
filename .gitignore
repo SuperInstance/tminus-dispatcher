@@ -4,3 +4,4 @@
 .env
 *.secret
 credentials.*
+node_modules/
