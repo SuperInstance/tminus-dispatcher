@@ -24,6 +24,11 @@ jobs:
   ensign:
     if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.comment.body, '/ensign') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,11 +36,5 @@ jobs:
       - name: 'Ensign responds'
         uses: ./.github/actions/ensign
         with:
-          repo-name:  ${{
-            (github.event_name == 'workflow_dispatch' && github.event.inputs.repo-name)
-            || github.event.repository.name
-          }}
-          ensign-name: ${{
-            (github.event_name == 'workflow_dispatch' && github.event.inputs.ensign-name)
-            || vars.ENSIGN_NAME || 'Ensign'
-          }}
+          repo-name: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.repo-name) || github.event.repository.name }}
+          ensign-name: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.ensign-name) || vars.ENSIGN_NAME || 'Ensign' }}

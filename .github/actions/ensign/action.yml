@@ -21,7 +21,7 @@ runs:
         script: |
           const repoName   = '${{ inputs.repo-name }}';
           const ensignName = '${{ inputs.ensign-name }}';
-          const octokit    = github.getOctokit(process.env.GITHUB_TOKEN);
+          const octokit    = github; // github-script hands us a signed-in client
           const { owner, repo } = context.repo;
 
           // ── Helpers ──────────────────────────────────────────────────────
