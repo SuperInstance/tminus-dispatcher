@@ -191,3 +191,15 @@ test('the simulation passes', async (t) => {
 test('npm installs a tminus-dispatcher command', () => {
   assert.strictEqual(require('../package.json').bin?.['tminus-dispatcher'], 'src/index.js');
 });
+
+test('requiring the package gives the class and starts nothing', () => {
+  const { spawnSync } = require('child_process');
+  // A server left running would keep this process alive until the timeout.
+  const out = spawnSync(process.execPath, ['-e', `
+    const { TminusDispatcher } = require(${JSON.stringify(ROOT)});
+    const d = new TminusDispatcher();
+    console.log(d.getStatus().status);
+  `], { encoding: 'utf8', timeout: 5000 });
+  assert.strictEqual(out.status, 0, out.stderr);
+  assert.strictEqual(out.stdout.trim(), 'ok');
+});

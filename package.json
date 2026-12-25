@@ -2,7 +2,7 @@
   "name": "@superinstance/tminus-dispatcher",
   "version": "1.1.0",
   "description": "T-Minus Cue Dispatcher — the temporal heartbeat of the Symphony of Shells cognitive orchestration platform",
-  "main": "src/index.js",
+  "main": "src/dispatcher.js",
   "bin": {
     "tminus-dispatcher": "src/index.js"
   },
